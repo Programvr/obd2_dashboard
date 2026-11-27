@@ -52,13 +52,22 @@ _DIP_FRACTION = 0.4
 # Carpeta de salida del CSV exportado y del FMU generado.
 _DOWNLOADS = Path.home() / "Downloads"
 
-# Build del FMU: vive en el proyecto obd2_simulacion. El ejecutable
-# preferido es el venv del capturador (captura_datos_mazda_bt50) que
-# tiene grpcio/protobuf instalados — build_fmu.py lo registra en
+# Build del FMU: vive en el repo hermano obd2_simulacion (resuelve
+# igual en PC y en la Raspberry Pi). El ejecutable preferido es un
+# venv con grpcio/protobuf instalados — build_fmu.py lo registra en
 # resources/launch.toml y el FMU lo necesita en runtime.
-_FMU_BUILD = Path(r"C:\Repositorio_code\obd2_simulacion\build_fmu.py")
-_FMU_PYTHON = Path(
-    r"C:\Repositorio_code\captura_datos_mazda_bt50\.venv\Scripts\python.exe")
+_BASE = Path(__file__).resolve().parents[3]
+_SIM_DIR = _BASE / "obd2_simulacion"
+_FMU_BUILD = _SIM_DIR / "build_fmu.py"
+_FMU_PYTHON = next(
+    (p for p in (
+        _BASE / "captura_datos_mazda_bt50" / ".venv" / "Scripts" / "python.exe",
+        _BASE / "captura_datos_mazda_bt50" / ".venv" / "bin" / "python",
+        _SIM_DIR / ".venv" / "bin" / "python",
+        _SIM_DIR / ".venv" / "Scripts" / "python.exe",
+    ) if p.is_file()),
+    Path(sys.executable),
+)
 _FMU_OUT = _FMU_BUILD.parent / "OBDReplay.fmu"
 _FMU_TIMEOUT_S = 300
 
