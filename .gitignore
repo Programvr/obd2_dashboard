@@ -1,0 +1,18 @@
+# Entorno virtual
+.venv/
+venv/
+
+# Credenciales y config local
+.env
+
+# Cache de Python
+__pycache__/
+*.pyc
+*.pyo
+
+# IDE
+.idea/
+.vscode/
+
+# Artefactos generados
+exports/

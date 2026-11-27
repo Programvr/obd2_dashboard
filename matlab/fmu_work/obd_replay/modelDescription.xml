@@ -1,0 +1,77 @@
+<?xml version='1.0' encoding='utf-8'?>
+<fmiModelDescription fmiVersion="2.0" modelName="OBDReplay" guid="d7131eda-2012-44e7-9312-edf31dd6addb" author="obd2_dashboard" generationDateAndTime="2026-11-08T03:34:58Z" variableNamingConvention="flat" generationTool="unifmu">
+  <CoSimulation modelIdentifier="unifmu" needsExecutionTool="true" canNotUseMemoryManagementFunctions="false" canHandleVariableCommunicationStepSize="true" />
+  <ModelVariables>
+    <ScalarVariable name="rpm" valueReference="0" variability="continuous" causality="output" initial="calculated">
+      <Real />
+    </ScalarVariable>
+    <ScalarVariable name="speed" valueReference="1" variability="continuous" causality="output" initial="calculated">
+      <Real />
+    </ScalarVariable>
+    <ScalarVariable name="engine_load" valueReference="2" variability="continuous" causality="output" initial="calculated">
+      <Real />
+    </ScalarVariable>
+    <ScalarVariable name="coolant_temp" valueReference="3" variability="continuous" causality="output" initial="calculated">
+      <Real />
+    </ScalarVariable>
+    <ScalarVariable name="intake_pressure" valueReference="4" variability="continuous" causality="output" initial="calculated">
+      <Real />
+    </ScalarVariable>
+    <ScalarVariable name="throttle_pos" valueReference="5" variability="continuous" causality="output" initial="calculated">
+      <Real />
+    </ScalarVariable>
+    <ScalarVariable name="timing_advance" valueReference="6" variability="continuous" causality="output" initial="calculated">
+      <Real />
+    </ScalarVariable>
+    <ScalarVariable name="short_fuel_trim_1" valueReference="7" variability="continuous" causality="output" initial="calculated">
+      <Real />
+    </ScalarVariable>
+    <ScalarVariable name="long_fuel_trim_1" valueReference="8" variability="continuous" causality="output" initial="calculated">
+      <Real />
+    </ScalarVariable>
+    <ScalarVariable name="elm_voltage" valueReference="9" variability="continuous" causality="output" initial="calculated">
+      <Real />
+    </ScalarVariable>
+    <ScalarVariable name="ambiant_air_temp" valueReference="10" variability="continuous" causality="output" initial="calculated">
+      <Real />
+    </ScalarVariable>
+    <ScalarVariable name="o2_b1s1" valueReference="11" variability="continuous" causality="output" initial="calculated">
+      <Real />
+    </ScalarVariable>
+    <ScalarVariable name="o2_b1s2" valueReference="12" variability="continuous" causality="output" initial="calculated">
+      <Real />
+    </ScalarVariable>
+  </ModelVariables>
+  <ModelStructure>
+    <Outputs>
+      <Unknown index="1" dependencies="" />
+      <Unknown index="2" dependencies="" />
+      <Unknown index="3" dependencies="" />
+      <Unknown index="4" dependencies="" />
+      <Unknown index="5" dependencies="" />
+      <Unknown index="6" dependencies="" />
+      <Unknown index="7" dependencies="" />
+      <Unknown index="8" dependencies="" />
+      <Unknown index="9" dependencies="" />
+      <Unknown index="10" dependencies="" />
+      <Unknown index="11" dependencies="" />
+      <Unknown index="12" dependencies="" />
+      <Unknown index="13" dependencies="" />
+    </Outputs>
+    <InitialUnknowns>
+      <Unknown index="1" dependencies="" />
+      <Unknown index="2" dependencies="" />
+      <Unknown index="3" dependencies="" />
+      <Unknown index="4" dependencies="" />
+      <Unknown index="5" dependencies="" />
+      <Unknown index="6" dependencies="" />
+      <Unknown index="7" dependencies="" />
+      <Unknown index="8" dependencies="" />
+      <Unknown index="9" dependencies="" />
+      <Unknown index="10" dependencies="" />
+      <Unknown index="11" dependencies="" />
+      <Unknown index="12" dependencies="" />
+      <Unknown index="13" dependencies="" />
+    </InitialUnknowns>
+  </ModelStructure>
+</fmiModelDescription>
