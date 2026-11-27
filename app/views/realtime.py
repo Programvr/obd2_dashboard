@@ -78,7 +78,7 @@ class RealtimeView(ft.Column):
         # vista sigue mostrando el último valor conocido (congelado).
         self._link_down = False
         # Estado persistente: último valor visto de cada PID y sus unidades.
-        # Los PIDs aparecen apenas Mongo los trae y no desaparecen aunque
+        # Los PIDs aparecen apenas llegan al espejo y no desaparecen aunque
         # el documento más reciente no los contenga.
         self._values: dict = {}
         self._units: dict = {}

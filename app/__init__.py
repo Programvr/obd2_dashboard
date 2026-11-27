@@ -1,1 +1,1 @@
-"""Dashboard OBD2: visualización de lecturas MongoDB con Flet."""
+"""Dashboard OBD2: visualización de lecturas OBD-II (JSONL) con Flet."""

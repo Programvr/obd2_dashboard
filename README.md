@@ -1,7 +1,7 @@
 # OBD2 Dashboard
 
-App Python multiplataforma (PC + Android) para visualizar los datos que
-`captura_datos_obd2` guarda en MongoDB Atlas:
+App Python multiplataforma (PC + Android + Raspberry Pi) para visualizar
+los datos que `captura_datos_mazda_bt50` guarda en el espejo local (JSONL):
 
 - **Tiempo real**: tarjetas con el valor más reciente de cada PID.
 - **Histórico**: gráfica de línea por PID con ventanas de 15min a 24h.
@@ -15,7 +15,7 @@ cd C:\Repositorio_code\obd2_dashboard
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-copy .env.example .env   # edítalo: mismo MONGO_URI que el de captura
+copy .env.example .env   # edítalo: ruta al JSONL del capturador
 ```
 
 ## Ejecutar en PC
@@ -49,7 +49,7 @@ Genera el APK instalable en `build/apk/`.
 
 ## Notas
 
-- La app lee **directo de MongoDB Atlas** (pymongo): el teléfono necesita
-  internet y la IP whitelist de Atlas debe permitirla (0.0.0.0/0 si es móvil).
+- La app lee **directo del espejo JSONL** que escribe el capturador:
+  no necesita base de datos ni internet.
 - Los documentos se guardan así: `{timestamp, readings: {rpm: 850},
   units: {...}, session_id, vehicle_id}` — la app solo los lee.

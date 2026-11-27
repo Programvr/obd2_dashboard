@@ -5,8 +5,7 @@ Run:  flet run app/main.py      (from the project root)
 
 Single view: one gauge per captured numeric PID, refreshed every
 POLL_SECONDS. Reads the JSONL written by captura_datos_mazda_bt50
-(data/readings_local.jsonl) or MongoDB Atlas when MONGO_URI is set
-in .env.
+(data/readings_local.jsonl).
 """
 
 import logging
@@ -39,9 +38,6 @@ def main(page: ft.Page):
         return
 
     repo = ReadingsRepository(
-        uri=settings.mongo_uri,
-        db_name=settings.mongo_db_name,
-        collection_name=settings.mongo_collection,
         vehicle_id=settings.vehicle_id,
         local_file=settings.local_data_file,
     )
