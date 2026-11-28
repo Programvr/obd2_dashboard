@@ -15,7 +15,8 @@
 #
 # Configurable por variables de entorno (ver .env.example del dashboard):
 #   CAPTURE_DIR      ruta del repo capturador (default ~/mazdabt50/captura_datos_mazda_bt50)
-#   CAPTURE_VENV     venv del capturador    (default $CAPTURE_DIR/.venv)
+#   CAPTURE_VENV     venv del capturador    (autodetectado: $CAPTURE_DIR/.venv,
+#                     ../.venv, ~/mazdabt50/.venv, ~/.venv; esta var lo fija)
 #   OBD_ELM_MAC      MAC del ELM327 real    (default 01:23:45:67:89:BA)
 #   OBD_ELM_SERVICE  nombre SDP del servicio(default OBDII)
 #   OBD_EMU_MAC      MAC del emulador       (default 84:9E:56:09:99:60)
@@ -31,7 +32,21 @@ set -u
 DEVICE="${1:-elm}"
 
 CAPTURE_DIR="${CAPTURE_DIR:-$HOME/mazdabt50/captura_datos_mazda_bt50}"
-CAPTURE_VENV="${CAPTURE_VENV:-$CAPTURE_DIR/.venv}"
+
+# Venv del capturador: se prueba CAPTURE_VENV y después ubicaciones
+# habituales (dentro del repo, un nivel arriba, home).
+if [ -n "${CAPTURE_VENV:-}" ]; then
+    VENV_CANDIDATES="$CAPTURE_VENV"
+else
+    VENV_CANDIDATES="$CAPTURE_DIR/.venv $CAPTURE_DIR/../.venv $HOME/mazdabt50/.venv $HOME/.venv"
+fi
+CAPTURE_VENV=""
+for c in $VENV_CANDIDATES; do
+    if [ -x "$c/bin/python" ]; then
+        CAPTURE_VENV="$c"
+        break
+    fi
+done
 
 case "$DEVICE" in
   elm)
@@ -83,8 +98,8 @@ sudo -n rfcomm bind 0 "$MAC" "$CHANNEL" || {
 echo "[capture] /dev/rfcomm0 enlazado a $MAC canal $CHANNEL"
 
 # --- 3) Lanzar el capturador --------------------------------------------------
-if [ ! -x "$CAPTURE_VENV/bin/python" ]; then
-    echo "[capture] ERROR: no existe el venv en $CAPTURE_VENV" >&2
+if [ -z "$CAPTURE_VENV" ]; then
+    echo "[capture] ERROR: no existe venv en: $VENV_CANDIDATES" >&2
     exit 1
 fi
 
