@@ -74,11 +74,16 @@ _FMU_TIMEOUT_S = 300
 
 class RealtimeView(ft.Column):
     def __init__(self, repo: ReadingsRepository, poll_seconds: float,
-                 local_file: Path | None = None):
+                 local_file: Path | None = None,
+                 visible_pids=None):
         super().__init__(expand=True, scroll=ft.ScrollMode.AUTO)
         self._repo = repo
         self._poll_seconds = poll_seconds
         self._local_file = local_file
+        # Callable -> set[str] | None: PIDs que el usuario seleccionó
+        # para capturar; cuando hay selección solo se muestran esas
+        # tarjetas. None = mostrar todo lo que llegue.
+        self._visible_pids = visible_pids
         self._polling = False
         self._refreshing = False
         self._exporting = False
@@ -427,6 +432,11 @@ class RealtimeView(ft.Column):
         self._cards.opacity = 0.45 if stale else 1.0
         numeric = [n for n, v in self._values.items()
                    if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        # Selección activa del selector de PIDs: el dashboard solo
+        # muestra lo que el capturador está consultando ahora.
+        visible = (self._visible_pids() if self._visible_pids else None)
+        if visible is not None:
+            numeric = [n for n in numeric if n in visible]
         names = sorted(
             numeric,
             key=lambda n: (_PID_PRIORITY.index(n)
@@ -436,6 +446,17 @@ class RealtimeView(ft.Column):
                        self._units.get(name, ""))
             for name in names
         ] or [ft.Text("Empty reading", color=ft.Colors.GREY_500)]
+
+    def clear(self) -> None:
+        """Vacía el estado mostrado (tras limpiar el JSONL de datos)."""
+        self._values.clear()
+        self._units.clear()
+        self._ranges.clear()
+        self._pending_dip.clear()
+        self._last_doc = None
+        self._render()
+        if self.page:
+            self.update()
 
     def _card(self, name: str, value, unit: str) -> ft.Control:
         """Tarjeta: nombre ES + ícono + tacómetro.

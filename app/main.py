@@ -17,12 +17,22 @@ import flet as ft
 # Permite ejecutar como script suelto: python app/main.py
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from app.capture import CaptureController         # noqa: E402
 from app.config import load_settings              # noqa: E402
 from app.repository import ReadingsRepository     # noqa: E402
 from app.views.history import HistoryView         # noqa: E402
 from app.views.realtime import RealtimeView       # noqa: E402
 
 logger = logging.getLogger(__name__)
+
+# PIDs seleccionados por defecto al abrir el dashboard: los 8 usados
+# para comparar la telemetría contra la simulación FMU.
+_DEFAULT_PIDS = [
+    "accelerator_pos_d", "coolant_temp", "engine_load",
+    "fuel_rail_pressure_direct", "intake_pressure", "intake_temp",
+    "maf", "rpm",
+]
+_MAX_PIDS = 8
 
 
 def main(page: ft.Page):
@@ -42,6 +52,198 @@ def main(page: ft.Page):
         local_file=settings.local_data_file,
     )
 
+    # --- Botón de captura (RFi/Linux): lanza scripts/start_capture.sh ---
+    controller = CaptureController(
+        capture_dir=settings.capture_dir,
+        capture_venv=settings.capture_venv,
+        elm_mac=settings.elm_mac,
+        emu_mac=settings.emu_mac,
+        data_file=settings.local_data_file,
+    )
+
+    # Selección de PIDs compartida: la edita el diálogo, el capturador
+    # la lee vía pids_select.json y la vista Live filtra las tarjetas.
+    # Si quedó una selección de la corrida anterior, se conserva.
+    selected_pids: list[str] = list(
+        controller.wanted_pids() or _DEFAULT_PIDS)
+
+    def visible_pids() -> set[str] | None:
+        return set(selected_pids) if selected_pids else None
+
+    device_dd = ft.Dropdown(
+        value="elm",
+        width=170,
+        dense=True,
+        options=[
+            ft.dropdown.Option("elm", "ELM327 real"),
+            ft.dropdown.Option("emulator", "Emulador"),
+        ],
+    )
+    status_txt = ft.Text("Captura detenida",
+                         color=ft.Colors.GREY_400, size=12)
+    log_txt = ft.Text("", size=10,
+                      color=ft.Colors.GREY_500,
+                      font_family="Consolas")
+
+    def _refresh_state() -> None:
+        running = controller.is_running
+        capture_btn.text = "Detener captura" if running \
+            else "Iniciar captura"
+        capture_btn.icon = ft.Icons.STOP if running \
+            else ft.Icons.PLAY_ARROW
+        capture_btn.bgcolor = ft.Colors.RED_900 if running \
+            else ft.Colors.GREEN_900
+        device_dd.disabled = running
+        status_txt.value = (
+            f"Capturando (pid {controller.pid})"
+            if running else "Captura detenida")
+        status_txt.color = ft.Colors.GREEN_400 if running \
+            else ft.Colors.GREY_400
+        tail = controller.tail_log()
+        log_txt.value = tail
+
+    def _toggle(e) -> None:
+        if controller.is_running:
+            controller.stop()
+        else:
+            # La selección se escribe ANTES de arrancar: los primeros
+            # ciclos ya consultan solo los PIDs elegidos.
+            controller.set_wanted_pids(selected_pids)
+            controller.start(device_dd.value)
+        _refresh_state()
+        page.update()
+
+    def _refresh_log(e) -> None:
+        _refresh_state()
+        page.update()
+
+    capture_btn = ft.ElevatedButton(
+        "Iniciar captura",
+        icon=ft.Icons.PLAY_ARROW,
+        bgcolor=ft.Colors.GREEN_900,
+        color=ft.Colors.WHITE,
+        on_click=_toggle,
+    )
+    refresh_btn = ft.IconButton(
+        icon=ft.Icons.REFRESH,
+        tooltip="Actualizar estado/log",
+        on_click=_refresh_log,
+    )
+
+    realtime_view = RealtimeView(
+        repo, settings.poll_seconds,
+        local_file=settings.local_data_file,
+        visible_pids=visible_pids)
+
+    # --- Selector de PIDs (máx _MAX_PIDS) --------------------------------
+    def _pid_options() -> list[str]:
+        """Candidatos: los 8 por defecto + los vistos en el JSONL."""
+        opts = set(_DEFAULT_PIDS)
+        try:
+            opts |= set(repo.numeric_pids(
+                repo.get_history(None, 500)))
+        except Exception:
+            pass
+        return sorted(opts)
+
+    def _open_pids_dialog(e) -> None:
+        checks: dict[str, ft.Checkbox] = {}
+        count_txt = ft.Text(f"{len(selected_pids)}/{_MAX_PIDS}",
+                            size=12, color=ft.Colors.GREY_400)
+
+        def _on_check(ev) -> None:
+            n = sum(1 for c in checks.values() if c.value)
+            if n > _MAX_PIDS:
+                ev.control.value = False
+                n = _MAX_PIDS
+            count_txt.value = f"{n}/{_MAX_PIDS}"
+            count_txt.update()
+            ev.control.update()
+
+        col = ft.Column(scroll=ft.ScrollMode.AUTO, height=280,
+                        spacing=2)
+        for name in _pid_options():
+            cb = ft.Checkbox(label=name,
+                             value=name in selected_pids,
+                             on_change=_on_check)
+            checks[name] = cb
+            col.controls.append(cb)
+
+        def _apply(ev) -> None:
+            sel = [n for n, c in checks.items() if c.value]
+            if not sel:
+                return  # exige al menos un PID
+            selected_pids[:] = sel[:_MAX_PIDS]
+            # En caliente: el capturador lo lee el próximo ciclo y la
+            # vista Live filtra de inmediato.
+            controller.set_wanted_pids(selected_pids)
+            page.close(dlg)
+            _refresh_state()
+            page.update()
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("PIDs a capturar"),
+            content=ft.Column([count_txt, col], tight=True),
+            actions=[
+                ft.TextButton("Cancelar",
+                              on_click=lambda ev: page.close(dlg)),
+                ft.ElevatedButton("Aplicar", on_click=_apply),
+            ],
+        )
+        page.open(dlg)
+
+    pids_btn = ft.ElevatedButton(
+        "PIDs", icon=ft.Icons.TUNE,
+        tooltip="Elegir PIDs a capturar (máx 8)",
+        on_click=_open_pids_dialog)
+
+    # --- Limpiar el JSONL de lecturas -------------------------------------
+    def _open_clear_dialog(e) -> None:
+        def _do_clear(ev) -> None:
+            page.close(dlg)
+            n = controller.clear_data()
+            realtime_view.clear()
+            status_txt.value = f"Datos borrados ({n} bytes)"
+            status_txt.color = ft.Colors.GREY_400
+            _refresh_state()
+            page.update()
+
+        dlg = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Limpiar datos"),
+            content=ft.Text(
+                "Se vaciará el archivo de lecturas capturadas "
+                "(readings_local.jsonl). ¿Continuar?"),
+            actions=[
+                ft.TextButton("Cancelar",
+                              on_click=lambda ev: page.close(dlg)),
+                ft.ElevatedButton("Limpiar",
+                                  bgcolor=ft.Colors.RED_900,
+                                  color=ft.Colors.WHITE,
+                                  on_click=_do_clear),
+            ],
+        )
+        page.open(dlg)
+
+    clear_btn = ft.ElevatedButton(
+        "Limpiar datos", icon=ft.Icons.DELETE_OUTLINE,
+        tooltip="Vaciar readings_local.jsonl",
+        on_click=_open_clear_dialog)
+
+    def _on_close(e) -> None:
+        controller.stop()
+
+    page.on_disconnect = _on_close
+
+    page.add(ft.Column([
+        ft.Row([capture_btn, device_dd, refresh_btn, pids_btn,
+                clear_btn, status_txt],
+               alignment=ft.MainAxisAlignment.START,
+               vertical_alignment=ft.CrossAxisAlignment.CENTER),
+        log_txt,
+    ], spacing=4))
+
     page.add(ft.Tabs(
         selected_index=0,
         expand=True,
@@ -49,8 +251,7 @@ def main(page: ft.Page):
             ft.Tab(
                 text="Live",
                 icon=ft.Icons.SPEED,
-                content=RealtimeView(repo, settings.poll_seconds,
-                                     local_file=settings.local_data_file),
+                content=realtime_view,
             ),
             ft.Tab(
                 text="History",
