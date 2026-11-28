@@ -83,7 +83,8 @@ def main(page: ft.Page):
                          color=ft.Colors.GREY_400, size=12)
     log_txt = ft.Text("", size=10,
                       color=ft.Colors.GREY_500,
-                      font_family="Consolas")
+                      font_family="Consolas",
+                      selectable=True)
 
     def _refresh_state() -> None:
         running = controller.is_running
@@ -236,17 +237,21 @@ def main(page: ft.Page):
 
     page.on_disconnect = _on_close
 
-    page.add(ft.Column([
-        ft.Row([capture_btn, device_dd, refresh_btn, pids_btn,
-                clear_btn, status_txt],
-               alignment=ft.MainAxisAlignment.START,
-               vertical_alignment=ft.CrossAxisAlignment.CENTER),
-        log_txt,
-    ], spacing=4))
+    page.add(ft.Row([capture_btn, device_dd, refresh_btn, pids_btn,
+                     clear_btn, status_txt],
+                    alignment=ft.MainAxisAlignment.START,
+                    vertical_alignment=ft.CrossAxisAlignment.CENTER))
+
+    def _on_tab_change(e) -> None:
+        # Al abrir la pestaña Log se trae el final del capture.log.
+        if e.control.selected_index == 2:
+            log_txt.value = controller.tail_log(200)
+            page.update()
 
     page.add(ft.Tabs(
         selected_index=0,
         expand=True,
+        on_change=_on_tab_change,
         tabs=[
             ft.Tab(
                 text="Live",
@@ -257,6 +262,14 @@ def main(page: ft.Page):
                 text="History",
                 icon=ft.Icons.TIMELINE,
                 content=HistoryView(repo, settings.poll_seconds),
+            ),
+            ft.Tab(
+                text="Log",
+                icon=ft.Icons.TERMINAL,
+                content=ft.Column(
+                    [log_txt],
+                    scroll=ft.ScrollMode.AUTO,
+                    expand=True),
             ),
         ],
     ))
