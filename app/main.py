@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.capture import CaptureController         # noqa: E402
 from app.config import load_settings              # noqa: E402
+from app.pid_list import ALL_PIDS                 # noqa: E402
 from app.repository import ReadingsRepository     # noqa: E402
 from app.views.history import HistoryView         # noqa: E402
 from app.views.realtime import RealtimeView       # noqa: E402
@@ -138,8 +139,8 @@ def main(page: ft.Page):
 
     # --- Selector de PIDs (máx _MAX_PIDS) --------------------------------
     def _pid_options() -> list[str]:
-        """Candidatos: los 8 por defecto + los vistos en el JSONL."""
-        opts = set(_DEFAULT_PIDS)
+        """Candidatos: todos los PIDs modo-01 + los vistos en el JSONL."""
+        opts = set(ALL_PIDS)
         try:
             opts |= set(repo.numeric_pids(
                 repo.get_history(None, 500)))
