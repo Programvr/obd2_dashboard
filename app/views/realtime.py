@@ -55,11 +55,12 @@ _STALE_SECONDS = 120.0
 # ciclo de retraso); si rebota era glitch y nunca se mostró.
 _DIP_FRACTION = 0.4
 
-# Carpeta de salida del CSV exportado y del FMU generado: vive bajo
-# assets/ para que el web server la sirva como /assets/exports/… y el
-# archivo descargue EN EL DISPOSITIVO del cliente (PC/tablet) que lo
-# pidió, no en el ~/Downloads de la Pi.
-_EXPORTS_DIR = Path(__file__).resolve().parents[2] / "assets" \
+# Carpeta de salida del CSV exportado y del FMU generado. OJO: Flet
+# resuelve el assets dir RELATIVO AL SCRIPT (app/main.py → app/assets),
+# no al cwd — el log mostraba "assets_dir does not exist:
+# …/obd2_dashboard/app/assets" → debe vivir bajo app/ para que
+# /assets/… la sirva de verdad.
+_EXPORTS_DIR = Path(__file__).resolve().parents[1] / "assets" \
     / "exports"
 
 # Servidor HTTP propio para las descargas (puerto fijo): responde
