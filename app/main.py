@@ -454,8 +454,19 @@ def main(page: ft.Page):
 
     # Estado inicial correcto (p. ej. si ya hay captura corriendo de
     # otra sesión o de un arranque manual) + sincronía multi-cliente.
-    _refresh_state()
-    page.run_task(_sync_loop)
+    # OJO: _refresh_state en try — si lanzaba, run_task nunca se
+    # ejecutaba y el sync loop quedaba MUERTO sin rastro (la página
+    # igual renderiza y los botones funcionan — falla silenciosa).
+    try:
+        _refresh_state()
+    except Exception:
+        logger.exception("refresh inicial falló")
+    try:
+        page.run_task(_sync_loop)
+    except Exception:
+        logger.exception("no se pudo lanzar el sync loop")
+    else:
+        logger.info("sync loop lanzado")
 
 
 if __name__ == "__main__":
