@@ -42,7 +42,9 @@ _MAX_PIDS = 8
 # Segundos que se espera la primera lectura de un PID seleccionado
 # con la captura corriendo; si no llega dato (sensor no presente en
 # este motor / ELM327 sin respuesta) se quita de la selección solo.
-_NO_DATA_GRACE = 60.0
+# 20 s ≈ 2 ciclos de escaneo (~8 s/ciclo): 5 s NO sería prudente —
+# quitaría PIDs sanos antes de su primera lectura.
+_NO_DATA_GRACE = 20.0
 
 _DASH_PORT = int(os.environ.get("DASH_PORT", "8550"))
 
@@ -277,10 +279,15 @@ def main(page: ft.Page):
     # el proceso compartido (para pararlo: botón Detener o el ícono
     # de escritorio "OBD2 Detener todo" / stop_all.sh).
     page.add(ft.Row([capture_btn, device_dd, refresh_btn, pids_btn,
-                     clear_btn, status_txt,
-                     ft.Container(expand=True), ip_txt],
+                     clear_btn, status_txt],
                     alignment=ft.MainAxisAlignment.START,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER))
+    # Fila propia para la IP: dentro del Row de botones quedaba
+    # recortada por overflow en ventanas angostas (nunca se veía).
+    page.add(ft.Row(
+        [ft.Container(expand=True), ip_txt],
+        alignment=ft.MainAxisAlignment.END,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER))
 
     def _on_tab_change(e) -> None:
         # Cada pestaña solo sondea mientras está visible: Live e
@@ -377,16 +384,19 @@ def main(page: ft.Page):
                 # Watchdog: PID seleccionado que nunca da lectura
                 # (sensor no presente en este motor / ELM327 no
                 # responde) → tras _NO_DATA_GRACE se quita solo de la
-                # selección y se avisa. Solo corre con la captura
-                # viva y la pestaña Live visible (_values se
-                # actualiza solo cuando el Live está activo).
+                # selección y se avisa. Lee el último doc del JSONL
+                # directo — independiente de qué pestaña esté
+                # visible en este cliente.
                 for p in list(no_data_deadline):
                     if p not in selected_pids:
                         del no_data_deadline[p]
-                if running and realtime_view._active and selected_pids:
+                if running and selected_pids:
                     now = time.time()
+                    latest = await asyncio.to_thread(repo.get_latest)
+                    live_keys = set(
+                        ((latest or {}).get("readings") or {}).keys())
                     for p in selected_pids:
-                        if p in realtime_view._values:
+                        if p in live_keys:
                             no_data_deadline.pop(p, None)
                         else:
                             no_data_deadline.setdefault(
