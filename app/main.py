@@ -72,14 +72,20 @@ def main(page: ft.Page):
     def visible_pids() -> set[str] | None:
         return set(selected_pids) if selected_pids else None
 
+    def _on_device_change(e) -> None:
+        # Persiste la elección (capture_cfg.json junto al JSONL) para
+        # que el dropdown se vea igual en todas las sesiones web.
+        controller.set_device(device_dd.value)
+
     device_dd = ft.Dropdown(
-        value="elm",
+        value=controller.device() or "elm",
         width=170,
         dense=True,
         options=[
             ft.dropdown.Option("elm", "ELM327 real"),
             ft.dropdown.Option("emulator", "Emulador"),
         ],
+        on_change=_on_device_change,
     )
     status_txt = ft.Text("Captura detenida",
                          color=ft.Colors.GREY_400, size=12)
@@ -112,6 +118,7 @@ def main(page: ft.Page):
             # La selección se escribe ANTES de arrancar: los primeros
             # ciclos ya consultan solo los PIDs elegidos.
             controller.set_wanted_pids(selected_pids)
+            controller.set_device(device_dd.value)
             controller.start(device_dd.value)
         _refresh_state()
         page.update()
@@ -255,17 +262,24 @@ def main(page: ft.Page):
             log_txt.value = controller.tail_log(200)
             page.update()
 
+    def _jsonl_size() -> int:
+        try:
+            return Path(settings.local_data_file).stat().st_size
+        except OSError:
+            return -1
+
     async def _sync_loop():
         """Multi-cliente (web): reconcilia esta sesión con el estado
-        real compartido — proceso capturador vivo y pids_select.json.
-        Sin esto, iniciar/detener o elegir PIDs desde un cliente no
-        se reflejaba en los demás."""
+        real compartido — proceso capturador vivo, pids_select.json,
+        dispositivo (capture_cfg.json) y limpieza del JSONL.
+        Sin esto, lo que hace un cliente no se reflejaba en los demás."""
         last_running = object()
         last_sel_sig = object()
+        last_device = object()
+        last_size: int | None = None
         while True:
             try:
-                # is_running es propiedad (pgrep rápido) y wanted_pids
-                # lee un JSON pequeño: llamadas directas, sin to_thread.
+                # Consultas baratas (pgrep + JSONs pequeños): directas.
                 running = controller.is_running
                 if running != last_running:
                     last_running = running
@@ -277,6 +291,21 @@ def main(page: ft.Page):
                 if sig != last_sel_sig:
                     last_sel_sig = sig
                     selected_pids[:] = sig
+                dev = controller.device()
+                if dev is not None and dev != last_device:
+                    last_device = dev
+                    if dev in ("elm", "emulator") \
+                            and device_dd.value != dev:
+                        device_dd.value = dev
+                        if page:
+                            page.update()
+                # Limpieza hecha por otro cliente: el JSONL se encoge.
+                size = _jsonl_size()
+                if last_size is not None and 0 <= size < last_size:
+                    realtime_view.clear()
+                    if page:
+                        page.update()
+                last_size = size
             except Exception:
                 pass
             await asyncio.sleep(2)

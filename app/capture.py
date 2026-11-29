@@ -27,6 +27,9 @@ _LOG = _DASH_ROOT / "data" / "capture.log"
 # ciclo para cambiar los PIDs sin reiniciar el proceso.
 _CONTROL_NAME = "pids_select.json"
 
+# Config compartida entre sesiones web (dispositivo elegido, etc.).
+_CFG_NAME = "capture_cfg.json"
+
 
 class CaptureController:
     """Arranca/detiene la captura del capturador como proceso hijo."""
@@ -45,6 +48,7 @@ class CaptureController:
         }
         self._data_file = data_file or DEFAULT_LOCAL_MIRROR
         self._control_file = self._data_file.parent / _CONTROL_NAME
+        self._cfg_file = self._data_file.parent / _CFG_NAME
         self._proc: subprocess.Popen | None = None
         self._log_fh = None
 
@@ -205,6 +209,37 @@ class CaptureController:
         except (OSError, ValueError):
             return None
         return names if isinstance(names, list) and names else None
+
+    # ------------------------------------------------------------------
+    # Config compartida entre clientes web
+    # ------------------------------------------------------------------
+    def set_device(self, device: str) -> None:
+        """Dispositivo elegido ('elm'/'emulator'): se guarda en
+        capture_cfg.json para que el dropdown se vea igual en todas
+        las sesiones."""
+        try:
+            cfg = {}
+            try:
+                raw = json.loads(self._cfg_file.read_text(
+                    encoding="utf-8"))
+                if isinstance(raw, dict):
+                    cfg = raw
+            except (OSError, ValueError):
+                pass
+            cfg["device"] = device
+            self._cfg_file.write_text(json.dumps(cfg), encoding="utf-8")
+        except OSError as exc:
+            logger.error("No se pudo escribir %s: %s",
+                         self._cfg_file, exc)
+
+    def device(self) -> str | None:
+        """Dispositivo compartido leído del cfg (None si no hay)."""
+        try:
+            raw = json.loads(self._cfg_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        dev = raw.get("device") if isinstance(raw, dict) else None
+        return dev if isinstance(dev, str) and dev else None
 
     # ------------------------------------------------------------------
     # Log
