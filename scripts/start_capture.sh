@@ -86,6 +86,10 @@ fi
 echo "[capture] Canal RFCOMM detectado: $CHANNEL"
 
 # --- 2) Preparar Bluetooth ---------------------------------------------------
+# Si quedó un capturador huérfano de una corrida anterior (dashboard
+# reiniciado, Ctrl+C forzado, etc.) seguiría peleando /dev/rfcomm0:
+# dos procesos abren/cierran la sesión RFCOMM alternadamente.
+pkill -f "python.*-m src.main" 2>/dev/null || true
 sudo -n hciconfig hci0 lm master || {
     echo "[capture] ERROR: hciconfig requiere sudo (configura sudoers)." >&2
     exit 1
