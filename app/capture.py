@@ -10,6 +10,7 @@ muestra en pantalla.
 import json
 import logging
 import os
+import shutil
 import signal
 import subprocess
 from pathlib import Path
@@ -50,14 +51,36 @@ class CaptureController:
     # ------------------------------------------------------------------
     # Estado
     # ------------------------------------------------------------------
+    @staticmethod
+    def _capture_pid() -> int | None:
+        """PID de un capturador vivo aunque esta sesión no lo haya
+        lanzado (otro cliente web, arranque manual o proceso que
+        sobrevivió a un dashboard reiniciado)."""
+        if not shutil.which("pgrep"):
+            return None
+        try:
+            r = subprocess.run(
+                ["pgrep", "-f", "python.*-m src.main"],
+                capture_output=True, text=True, timeout=3)
+        except Exception:
+            return None
+        if r.returncode != 0 or not r.stdout.split():
+            return None
+        try:
+            return int(r.stdout.split()[0])
+        except ValueError:
+            return None
+
     @property
     def is_running(self) -> bool:
-        """True si el proceso de captura sigue vivo."""
-        return self._proc is not None and self._proc.poll() is None
+        """True si hay captura corriendo (propia o de otro cliente)."""
+        return self.pid is not None
 
     @property
     def pid(self) -> int | None:
-        return self._proc.pid if self.is_running else None
+        if self._proc is not None and self._proc.poll() is None:
+            return self._proc.pid
+        return self._capture_pid()
 
     # ------------------------------------------------------------------
     # Ciclo de vida
@@ -103,24 +126,33 @@ class CaptureController:
         return True
 
     def stop(self) -> None:
-        """Detiene la captura (SIGTERM al grupo) y libera el rfcomm."""
-        if self._proc is None:
-            return
-        if self.is_running:
-            try:
-                os.killpg(self._proc.pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                self._proc.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                logger.warning("La captura no murió con SIGTERM; SIGKILL.")
+        """Detiene la captura y libera el rfcomm.
+
+        Mata tanto el hijo de esta sesión como cualquier capturador
+        externo (otro cliente web o arranque manual): el botón
+        "Detener" debe funcionar desde cualquier cliente."""
+        if self._proc is not None:
+            if self._proc.poll() is None:
                 try:
-                    os.killpg(self._proc.pid, signal.SIGKILL)
+                    os.killpg(self._proc.pid, signal.SIGTERM)
                 except ProcessLookupError:
                     pass
-        self._proc = None
-        self._close_log()
+                try:
+                    self._proc.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    logger.warning(
+                        "La captura no murió con SIGTERM; SIGKILL.")
+                    try:
+                        os.killpg(self._proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+            self._proc = None
+            self._close_log()
+        # Capturadores ajenos a esta sesión (multi-cliente web).
+        if shutil.which("pkill"):
+            for pat in ("python.*-m src.main", "start_capture.sh"):
+                subprocess.run(["pkill", "-f", pat],
+                               capture_output=True, check=False)
         # Libera el bind RFCOMM para la próxima captura.
         subprocess.run(["sudo", "-n", "rfcomm", "release", "all"],
                        capture_output=True, check=False)

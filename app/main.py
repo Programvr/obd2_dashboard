@@ -8,6 +8,7 @@ POLL_SECONDS. Reads the JSONL written by captura_datos_mazda_bt50
 (data/readings_local.jsonl).
 """
 
+import asyncio
 import logging
 import sys
 from pathlib import Path
@@ -234,11 +235,10 @@ def main(page: ft.Page):
         tooltip="Vaciar readings_local.jsonl",
         on_click=_open_clear_dialog)
 
-    def _on_close(e) -> None:
-        controller.stop()
-
-    page.on_disconnect = _on_close
-
+    # OJO: no se detiene la captura en on_disconnect — en modo web
+    # cada cliente es una sesión y cerrar una pestaña no debe tumbar
+    # el proceso compartido (para pararlo: botón Detener o el ícono
+    # de escritorio "OBD2 Detener todo" / stop_all.sh).
     page.add(ft.Row([capture_btn, device_dd, refresh_btn, pids_btn,
                      clear_btn, status_txt],
                     alignment=ft.MainAxisAlignment.START,
@@ -254,6 +254,30 @@ def main(page: ft.Page):
         if idx == 2:
             log_txt.value = controller.tail_log(200)
             page.update()
+
+    async def _sync_loop():
+        """Multi-cliente (web): reconcilia esta sesión con el estado
+        real compartido — proceso capturador vivo y pids_select.json.
+        Sin esto, iniciar/detener o elegir PIDs desde un cliente no
+        se reflejaba en los demás."""
+        last_running = object()
+        last_sel_sig = object()
+        while True:
+            try:
+                running = await asyncio.to_thread(controller.is_running)
+                if running != last_running:
+                    last_running = running
+                    _refresh_state()
+                    if page:
+                        page.update()
+                sel = await asyncio.to_thread(controller.wanted_pids)
+                sig = sorted(sel) if sel else []
+                if sig != last_sel_sig:
+                    last_sel_sig = sig
+                    selected_pids[:] = sig
+            except Exception:
+                pass
+            await asyncio.sleep(2)
 
     page.add(ft.Tabs(
         selected_index=0,
@@ -280,6 +304,11 @@ def main(page: ft.Page):
             ),
         ],
     ))
+
+    # Estado inicial correcto (p. ej. si ya hay captura corriendo de
+    # otra sesión o de un arranque manual) + sincronía multi-cliente.
+    _refresh_state()
+    page.run_task(_sync_loop)
 
 
 if __name__ == "__main__":
