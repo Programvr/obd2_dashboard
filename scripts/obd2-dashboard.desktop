@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OBD2 Dashboard
+Comment=Dashboard Mazda BT-50 (modo web)
+Exec=/home/mazda/mazdabt50/obd2_dashboard/scripts/start_dashboard.sh
+Icon=utilities-system-monitor
+Terminal=false
+Categories=Utility;
+StartupNotify=true
