@@ -388,6 +388,26 @@ class RealtimeView(ft.Column):
             try:
                 doc = await asyncio.to_thread(self._repo.get_latest)
                 if doc:
+                    # Limpieza del JSONL hecha en cualquier cliente:
+                    # el doc más nuevo es más viejo que lo mostrado →
+                    # el espejo retrocedió → resetea esta vista.
+                    last = self._last_doc
+                    if (last
+                            and isinstance(last.get("timestamp"),
+                                           datetime)
+                            and isinstance(doc.get("timestamp"),
+                                           datetime)
+                            and doc["timestamp"].replace(
+                                tzinfo=timezone.utc)
+                            < last["timestamp"].replace(
+                                tzinfo=timezone.utc)):
+                        self._values.clear()
+                        self._units.clear()
+                        self._ranges.clear()
+                        self._pending_dip.clear()
+                        self._card_refs.clear()
+                        self._card_names = ()
+                        self._last_sig = None
                     self._merge(doc)
             except Exception as exc:
                 logger.warning("Fallo consultando datos: %s", exc)

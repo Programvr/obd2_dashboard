@@ -156,6 +156,11 @@ class HistoryView(ft.Column):
         if not isinstance(ts, datetime):
             return False
         ts = ts.replace(tzinfo=timezone.utc)
+        if self._last_ts is not None and ts < self._last_ts:
+            # El JSONL retrocedió (limpieza de datos en cualquier
+            # cliente): la ventana vieja ya no existe.
+            self._docs = []
+            self._last_ts = None
         if self._last_ts is not None and ts <= self._last_ts:
             return False
         self._docs.append(doc)
