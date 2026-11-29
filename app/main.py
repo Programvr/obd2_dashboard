@@ -264,13 +264,15 @@ def main(page: ft.Page):
         last_sel_sig = object()
         while True:
             try:
-                running = await asyncio.to_thread(controller.is_running)
+                # is_running es propiedad (pgrep rápido) y wanted_pids
+                # lee un JSON pequeño: llamadas directas, sin to_thread.
+                running = controller.is_running
                 if running != last_running:
                     last_running = running
                     _refresh_state()
                     if page:
                         page.update()
-                sel = await asyncio.to_thread(controller.wanted_pids)
+                sel = controller.wanted_pids()
                 sig = sorted(sel) if sel else []
                 if sig != last_sel_sig:
                     last_sel_sig = sig
