@@ -283,7 +283,7 @@ class RealtimeView(ft.Column):
 
     def _run_fmu_build(self) -> str:
         if not _FMU_BUILD.is_file():
-            return f"No existe {_FMU_BUILD}"
+            return f"Not found: {_FMU_BUILD}"
         py = _FMU_PYTHON if _FMU_PYTHON.is_file() else Path(sys.executable)
         # Siempre se pasa --local: el default de build_fmu.py y un
         # LOCAL_DATA_FILE vacío podrían apuntar al proyecto equivocado.
@@ -301,7 +301,7 @@ class RealtimeView(ft.Column):
             return ("FMU build failed: "
                     + (tail[-1] if tail else f"exit {r.returncode}"))
         if not _FMU_OUT.is_file():
-            return "Build termino pero no aparecio OBDReplay.fmu."
+            return "Build finished but OBDReplay.fmu was not produced."
         _DOWNLOADS.mkdir(exist_ok=True)
         dest = _DOWNLOADS / "OBDReplay.fmu"
         shutil.copy(_FMU_OUT, dest)

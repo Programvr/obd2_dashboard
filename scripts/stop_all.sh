@@ -28,7 +28,7 @@ pkill -9 -f ":$PORT" 2>/dev/null || true
 sudo -n rfcomm release all 2>/dev/null || true
 
 if command -v notify-send >/dev/null 2>&1; then
-    notify-send "OBD2 Dashboard" "Dashboard y captura detenidos." \
+    notify-send "OBD2 Dashboard" "Dashboard and capture stopped." \
         2>/dev/null || true
 fi
 exit 0

@@ -82,12 +82,12 @@ def main(page: ft.Page):
         width=170,
         dense=True,
         options=[
-            ft.dropdown.Option("elm", "ELM327 real"),
-            ft.dropdown.Option("emulator", "Emulador"),
+            ft.dropdown.Option("elm", "Real ELM327"),
+            ft.dropdown.Option("emulator", "Emulator"),
         ],
         on_change=_on_device_change,
     )
-    status_txt = ft.Text("Captura detenida",
+    status_txt = ft.Text("Capture stopped",
                          color=ft.Colors.GREY_400, size=12)
     log_txt = ft.Text("", size=10,
                       color=ft.Colors.GREY_500,
@@ -96,16 +96,16 @@ def main(page: ft.Page):
 
     def _refresh_state() -> None:
         running = controller.is_running
-        capture_btn.text = "Detener captura" if running \
-            else "Iniciar captura"
+        capture_btn.text = "Stop capture" if running \
+            else "Start capture"
         capture_btn.icon = ft.Icons.STOP if running \
             else ft.Icons.PLAY_ARROW
         capture_btn.bgcolor = ft.Colors.RED_900 if running \
             else ft.Colors.GREEN_900
         device_dd.disabled = running
         status_txt.value = (
-            f"Capturando (pid {controller.pid})"
-            if running else "Captura detenida")
+            f"Capturing (pid {controller.pid})"
+            if running else "Capture stopped")
         status_txt.color = ft.Colors.GREEN_400 if running \
             else ft.Colors.GREY_400
         tail = controller.tail_log()
@@ -128,7 +128,7 @@ def main(page: ft.Page):
         page.update()
 
     capture_btn = ft.ElevatedButton(
-        "Iniciar captura",
+        "Start capture",
         icon=ft.Icons.PLAY_ARROW,
         bgcolor=ft.Colors.GREEN_900,
         color=ft.Colors.WHITE,
@@ -136,7 +136,7 @@ def main(page: ft.Page):
     )
     refresh_btn = ft.IconButton(
         icon=ft.Icons.REFRESH,
-        tooltip="Actualizar estado/log",
+        tooltip="Refresh status / log",
         on_click=_refresh_log,
     )
 
@@ -194,19 +194,19 @@ def main(page: ft.Page):
 
         dlg = ft.AlertDialog(
             modal=True,
-            title=ft.Text("PIDs a capturar"),
+            title=ft.Text("PIDs to capture"),
             content=ft.Column([count_txt, col], tight=True),
             actions=[
-                ft.TextButton("Cancelar",
+                ft.TextButton("Cancel",
                               on_click=lambda ev: page.close(dlg)),
-                ft.ElevatedButton("Aplicar", on_click=_apply),
+                ft.ElevatedButton("Apply", on_click=_apply),
             ],
         )
         page.open(dlg)
 
     pids_btn = ft.ElevatedButton(
         "PIDs", icon=ft.Icons.TUNE,
-        tooltip="Elegir PIDs a capturar (máx 8)",
+        tooltip="Select PIDs to capture (max 8)",
         on_click=_open_pids_dialog)
 
     # --- Limpiar el JSONL de lecturas -------------------------------------
@@ -215,21 +215,21 @@ def main(page: ft.Page):
             page.close(dlg)
             n = controller.clear_data()
             realtime_view.clear()
-            status_txt.value = f"Datos borrados ({n} bytes)"
+            status_txt.value = f"Data cleared ({n} bytes)"
             status_txt.color = ft.Colors.GREY_400
             _refresh_state()
             page.update()
 
         dlg = ft.AlertDialog(
             modal=True,
-            title=ft.Text("Limpiar datos"),
+            title=ft.Text("Clear data"),
             content=ft.Text(
-                "Se vaciará el archivo de lecturas capturadas "
-                "(readings_local.jsonl). ¿Continuar?"),
+                "This will empty the captured-readings file "
+                "(readings_local.jsonl). Continue?"),
             actions=[
-                ft.TextButton("Cancelar",
+                ft.TextButton("Cancel",
                               on_click=lambda ev: page.close(dlg)),
-                ft.ElevatedButton("Limpiar",
+                ft.ElevatedButton("Clear",
                                   bgcolor=ft.Colors.RED_900,
                                   color=ft.Colors.WHITE,
                                   on_click=_do_clear),
@@ -238,8 +238,8 @@ def main(page: ft.Page):
         page.open(dlg)
 
     clear_btn = ft.ElevatedButton(
-        "Limpiar datos", icon=ft.Icons.DELETE_OUTLINE,
-        tooltip="Vaciar readings_local.jsonl",
+        "Clear data", icon=ft.Icons.DELETE_OUTLINE,
+        tooltip="Empty readings_local.jsonl",
         on_click=_open_clear_dialog)
 
     # OJO: no se detiene la captura en on_disconnect — en modo web
@@ -311,7 +311,7 @@ def main(page: ft.Page):
                         (last_size is not None and 0 <= size < last_size):
                     last_cleared = ts
                     realtime_view.clear()
-                    status_txt.value = "Datos borrados"
+                    status_txt.value = "Data cleared"
                     status_txt.color = ft.Colors.GREY_400
                     if page:
                         page.update()
