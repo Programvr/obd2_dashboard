@@ -301,9 +301,15 @@ def main(page: ft.Page):
             page.update()
 
     def _jsonl_size() -> int:
+        # settings.local_data_file puede ser None en la Pi (sin
+        # LOCAL_DATA_FILE en el env) → Path(None) lanzaba TypeError
+        # (no lo atrapa OSError) y mataba el tick completo del sync
+        # loop: la limpieza, la IP y el watchdog NUNCA corrían allí.
+        # El repo ya resuelve el espejo local como respaldo.
         try:
-            return Path(settings.local_data_file).stat().st_size
-        except OSError:
+            src = settings.local_data_file or repo._local_mirror
+            return Path(src).stat().st_size
+        except (OSError, TypeError):
             return -1
 
     async def _sync_loop():
