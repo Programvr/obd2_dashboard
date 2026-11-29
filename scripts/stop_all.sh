@@ -19,6 +19,11 @@ pkill -9 -f "flet.*run" 2>/dev/null || true
 pkill -9 -f "start_capture\.sh" 2>/dev/null || true
 pkill -9 -f "python.*-m src\.main" 2>/dev/null || true
 
+# Navegador local del dashboard: flet abre la URL por argumento, así
+# que el proceso del navegador lleva ":PUERTO" en su línea de comando.
+PORT="${DASH_PORT:-8550}"
+pkill -9 -f ":$PORT" 2>/dev/null || true
+
 # Libera /dev/rfcomm0 (sudoers ya permite rfcomm sin clave).
 sudo -n rfcomm release all 2>/dev/null || true
 
