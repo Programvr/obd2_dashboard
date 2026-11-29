@@ -387,10 +387,16 @@ class RealtimeView(ft.Column):
                 continue
             try:
                 doc = await asyncio.to_thread(self._repo.get_latest)
-                if doc:
-                    # Limpieza del JSONL hecha en cualquier cliente:
-                    # el doc más nuevo es más viejo que lo mostrado →
-                    # el espejo retrocedió → resetea esta vista.
+                if doc is None and self._last_doc is not None:
+                    # JSONL vaciado o borrado (Clear data, captura
+                    # detenida): resetea esta vista.
+                    self._reset_state()
+                elif doc:
+                    # El doc más nuevo es más viejo que lo mostrado →
+                    # el espejo retrocedió (Clear data con captura
+                    # corriendo) → resetea y deja el tick vacío para
+                    # que el otro cliente vea el "Waiting" igual que
+                    # quien limpió.
                     last = self._last_doc
                     if (last
                             and isinstance(last.get("timestamp"),
@@ -401,14 +407,9 @@ class RealtimeView(ft.Column):
                                 tzinfo=timezone.utc)
                             < last["timestamp"].replace(
                                 tzinfo=timezone.utc)):
-                        self._values.clear()
-                        self._units.clear()
-                        self._ranges.clear()
-                        self._pending_dip.clear()
-                        self._card_refs.clear()
-                        self._card_names = ()
-                        self._last_sig = None
-                    self._merge(doc)
+                        self._reset_state()
+                    else:
+                        self._merge(doc)
             except Exception as exc:
                 logger.warning("Fallo consultando datos: %s", exc)
                 # Se conserva _last_doc: los relojes mantienen el último
@@ -501,8 +502,8 @@ class RealtimeView(ft.Column):
                 self._update_card(n)
         return True
 
-    def clear(self) -> None:
-        """Vacía el estado mostrado (tras limpiar el JSONL de datos)."""
+    def _reset_state(self) -> None:
+        """Vacía valores y cache de tarjetas (limpieza del JSONL)."""
         self._values.clear()
         self._units.clear()
         self._ranges.clear()
@@ -511,6 +512,10 @@ class RealtimeView(ft.Column):
         self._card_refs.clear()
         self._card_names = ()
         self._last_sig = None
+
+    def clear(self) -> None:
+        """Vacía el estado mostrado (tras limpiar el JSONL de datos)."""
+        self._reset_state()
         self._render()
         if self.page:
             self.update()

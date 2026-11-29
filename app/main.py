@@ -280,6 +280,7 @@ def main(page: ft.Page):
         # Marca de limpieza actual: se toma como base para no vaciar
         # la vista por una limpieza hecha antes de abrir esta sesión.
         last_cleared = controller.cleared_at()
+        logger.info("sync loop listo (cleared_at=%s)", last_cleared)
         while True:
             try:
                 # Consultas baratas (pgrep + JSONs pequeños): directas.
@@ -309,6 +310,9 @@ def main(page: ft.Page):
                 size = _jsonl_size()
                 if (ts is not None and ts != last_cleared) or \
                         (last_size is not None and 0 <= size < last_size):
+                    logger.info(
+                        "Limpieza detectada en otra sesión "
+                        "(cleared_at=%s, size=%s)", ts, size)
                     last_cleared = ts
                     realtime_view.clear()
                     status_txt.value = "Data cleared"
