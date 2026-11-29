@@ -49,6 +49,10 @@ class HistoryView(ft.Column):
         self._docs: list[dict] = []
         self._loading = False
         self._polling = False
+        # La pestaña arranca oculta (Flet monta todas las tabs al
+        # inicio): no sondea el archivo ni redibuja hasta que el
+        # usuario la abra — en la Pi ese trabajo ocioso se nota.
+        self._active = False
         # Una tarjeta por PID: gráfica + título (nombre + último valor).
         self._charts: dict[str, ft.LineChart] = {}
         self._titles: dict[str, ft.Text] = {}
@@ -105,6 +109,13 @@ class HistoryView(ft.Column):
     def will_unmount(self):
         self._polling = False
 
+    def set_active(self, active: bool):
+        """Pestaña visible u oculta: al abrirla se recarga la ventana
+        para ponerse al día; oculta no gasta CPU ni lecturas."""
+        if active and not self._active and self.page:
+            self.page.run_task(self._load_window)
+        self._active = active
+
     def _on_window_change(self, _e):
         if self.page:
             self.page.run_task(self._load_window)
@@ -115,10 +126,14 @@ class HistoryView(ft.Column):
 
     async def _poll_loop(self):
         """Carga la ventana inicial y luego vigila el archivo: cada
-        lectura nueva se agrega a las curvas sin recargar todo."""
-        await self._load_window()
+        lectura nueva se agrega a las curvas sin recargar todo.
+        Con la pestaña oculta el loop duerme sin tocar el archivo."""
+        if self._active:
+            await self._load_window()
         while self._polling:
             await asyncio.sleep(self._poll_seconds)
+            if not self._active:
+                continue
             try:
                 doc = await asyncio.to_thread(self._repo.get_latest)
             except Exception as exc:

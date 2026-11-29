@@ -105,11 +105,15 @@ class RealtimeView(ft.Column):
         # siguiente doc lo confirma se acepta; si rebota se descarta.
         self._pending_dip: dict[str, float] = {}
 
+        # Referencias persistentes: status y tarjetas se actualizan en
+        # sitio (mutar props) en vez de recrear el árbol cada tick —
+        # clave para que la Raspberry Pi no se sienta lenta.
+        self._status_icon = ft.Icon(ft.Icons.CIRCLE, size=12,
+                                  color=ft.Colors.RED)
+        self._status_txt = ft.Text("No data", size=13,
+                                   color=ft.Colors.GREY_500)
         self._status = ft.Row(
-            controls=[
-                ft.Icon(ft.Icons.CIRCLE, size=12, color=ft.Colors.RED),
-                ft.Text("No data", size=13, color=ft.Colors.GREY_500),
-            ],
+            controls=[self._status_icon, self._status_txt],
             spacing=6,
         )
         self._refresh_btn = ft.IconButton(
@@ -128,6 +132,13 @@ class RealtimeView(ft.Column):
             on_click=self._on_fmu,
         )
         self._cards = ft.Row(wrap=True, spacing=10, run_spacing=10)
+        # La pestaña solo sondea mientras está visible (Live arranca
+        # activa). Las tarjetas se guardan por PID para actualizar
+        # valores en sitio en vez de recrear controles cada tick.
+        self._active = True
+        self._card_refs: dict[str, dict] = {}
+        self._card_names: tuple = ()
+        self._last_sig = None
         self.controls = [
             ft.Container(
                 content=ft.Row(
@@ -158,6 +169,13 @@ class RealtimeView(ft.Column):
 
     def will_unmount(self):
         self._polling = False
+
+    def set_active(self, active: bool):
+        """Pestaña visible u oculta: al volver se fuerza un refresh
+        completo para resincronizar con el espejo."""
+        if active and not self._active and self.page:
+            self.page.run_task(self._force_refresh)
+        self._active = active
 
     def _on_refresh(self, _e):
         """Botón ⟳: fuerza re-semilla + último doc, sin esperar al tick."""
@@ -362,7 +380,11 @@ class RealtimeView(ft.Column):
             logger.warning("Fallo semilla inicial: %s", exc)
 
         # Loop ligero: 1 consulta indexada (último doc) por iteración.
+        # Con la pestaña oculta no se consulta ni se renderiza nada.
         while self._polling:
+            if not self._active:
+                await asyncio.sleep(self._poll_seconds)
+                continue
             try:
                 doc = await asyncio.to_thread(self._repo.get_latest)
                 if doc:
@@ -376,10 +398,9 @@ class RealtimeView(ft.Column):
                 self._link_down = False
             # Render protegido: un error aquí no puede matar el polling
             # (antes el task moría sin log → dashboard congelado hasta
-            # cerrar y reabrir).
+            # cerrar y reabrir). Solo se update()a si _render cambió algo.
             try:
-                self._render()
-                if self.page:
+                if self._render() and self.page:
                     self.update()
             except Exception:
                 logger.exception("Fallo renderizando la vista")
@@ -388,18 +409,19 @@ class RealtimeView(ft.Column):
     # ------------------------------------------------------------------
     # Render
     # ------------------------------------------------------------------
-    def _render(self):
-        """Muestra el último valor de cada variable vista."""
+    def _render(self) -> bool:
+        """Actualiza status y tarjetas. True si cambió algo (update())."""
         # Sin ningún valor visto todavía: única situación sin relojes.
         if not self._values:
-            self._status.controls = [
-                ft.Icon(ft.Icons.CIRCLE, size=12, color=ft.Colors.RED),
-                ft.Text("No data", size=13, color=ft.Colors.GREY_500),
-            ]
-            self._cards.controls = [
-                ft.Text("Waiting for capture readings...",
-                        color=ft.Colors.GREY_500)]
-            return
+            self._status_icon.color = ft.Colors.RED
+            self._status_txt.value = "No data"
+            self._status_txt.color = ft.Colors.GREY_500
+            if self._card_names != ("_empty_",):
+                self._cards.controls = [
+                    ft.Text("Waiting for capture readings...",
+                            color=ft.Colors.GREY_500)]
+                self._card_names = ("_empty_",)
+            return True
 
         doc = self._last_doc
         ts = doc.get("timestamp") if doc else None
@@ -414,20 +436,16 @@ class RealtimeView(ft.Column):
         # conservan los relojes con su último valor, solo atenuados.
         stale = self._link_down or age > _STALE_SECONDS
         if stale:
-            self._status.controls = [
-                ft.Icon(ft.Icons.CIRCLE, size=12,
-                        color=ft.Colors.AMBER_400),
-                ft.Text(f"No new data — last reading {stamp}",
-                        size=13, color=ft.Colors.AMBER_200),
-            ]
+            self._status_icon.color = ft.Colors.AMBER_400
+            self._status_txt.value = (
+                f"No new data — last reading {stamp}")
+            self._status_txt.color = ft.Colors.AMBER_200
         else:
-            self._status.controls = [
-                ft.Icon(ft.Icons.CIRCLE, size=12,
-                        color=ft.Colors.GREEN_400),
-                ft.Text(f"Updated {stamp} · session "
-                        f"{doc.get('session_id', '?') if doc else '?'}",
-                        size=13, color=ft.Colors.GREY_400),
-            ]
+            self._status_icon.color = ft.Colors.GREEN_400
+            self._status_txt.value = (
+                f"Updated {stamp} · session "
+                f"{doc.get('session_id', '?') if doc else '?'}")
+            self._status_txt.color = ft.Colors.GREY_400
 
         self._cards.opacity = 0.45 if stale else 1.0
         numeric = [n for n, v in self._values.items()
@@ -441,11 +459,27 @@ class RealtimeView(ft.Column):
             numeric,
             key=lambda n: (_PID_PRIORITY.index(n)
                            if n in _PID_PRIORITY else len(_PID_PRIORITY), n))
-        self._cards.controls = [
-            self._card(name, self._values[name],
-                       self._units.get(name, ""))
-            for name in names
-        ] or [ft.Text("Empty reading", color=ft.Colors.GREY_500)]
+
+        # Firma del estado: mismo doc + misma selección + mismo enlace
+        # = nada que redibujar (se salta el update por completo).
+        sig = (ts, stale, self._link_down, tuple(names))
+        if sig == self._last_sig:
+            return False
+        self._last_sig = sig
+
+        if tuple(names) != self._card_names:
+            # Cambió el set de PIDs: se reconstruyen las tarjetas.
+            self._card_refs.clear()
+            self._cards.controls = (
+                [self._card(n) for n in names]
+                if names else [ft.Text("Empty reading",
+                                       color=ft.Colors.GREY_500)])
+            self._card_names = tuple(names)
+        else:
+            # Mismo set: solo se actualizan los valores en sitio.
+            for n in names:
+                self._update_card(n)
+        return True
 
     def clear(self) -> None:
         """Vacía el estado mostrado (tras limpiar el JSONL de datos)."""
@@ -454,47 +488,78 @@ class RealtimeView(ft.Column):
         self._ranges.clear()
         self._pending_dip.clear()
         self._last_doc = None
+        self._card_refs.clear()
+        self._card_names = ()
+        self._last_sig = None
         self._render()
         if self.page:
             self.update()
 
-    def _card(self, name: str, value, unit: str) -> ft.Control:
+    def _card(self, name: str) -> ft.Control:
         """Tarjeta: nombre ES + ícono + tacómetro.
 
-        Todos los PIDs numéricos van con reloj: el rango sale de
-        pid_meta si existe, o del mínimo/máximo observado si no.
+        Guarda las refs de los controles mutables en _card_refs para
+        que los siguientes ticks solo muten propiedades (_update_card)
+        en vez de reconstruir el árbol — mucho más barato en la Pi.
         """
         meta = meta_for(name)
-        text = (f"{value:.1f}" if isinstance(value, (int, float))
-                else str(value))
-        short_unit = meta["unit"] or unit
-
-        rows = [
-            ft.Row(
-                controls=[
-                    ft.Icon(getattr(ft.Icons, meta["icon"],
-                                    ft.Icons.SHOW_CHART),
-                            size=13, color=ft.Colors.BLUE_300),
-                    ft.Text(meta["en"].upper(), size=11,
-                            color=ft.Colors.GREY_400, no_wrap=True),
-                ],
-                spacing=6,
-                alignment=ft.MainAxisAlignment.CENTER,
-            ),
-        ]
-
-        if meta.get("max") is not None:
-            lo, hi = meta["min"], meta["max"]
-        else:
-            lo, hi = self._ranges.get(name, [0.0, 1.0])
-            if hi - lo < 1e-9:      # valor constante: rango de ±1
-                lo, hi = lo - 1, hi + 1
-        if value is not None:
-            rows.append(_gauge_ring(value, lo, hi, text, short_unit))
+        fill = ft.PieChartSection(value=0.02, color=ft.Colors.BLUE_400,
+                                  radius=10, title="")
+        rest = ft.PieChartSection(
+            value=0.98,
+            color=ft.Colors.with_opacity(
+                0.20, ft.Colors.BLUE_GREY_400),
+            radius=10, title="")
+        val_txt = ft.Text("", size=16, weight=ft.FontWeight.BOLD,
+                          no_wrap=True)
+        unit_txt = ft.Text("", size=9, color=ft.Colors.GREY_400,
+                           no_wrap=True)
+        self._card_refs[name] = {
+            "fill": fill, "rest": rest,
+            "val": val_txt, "unit": unit_txt,
+        }
+        self._update_card(name)
 
         return ft.Container(
             content=ft.Column(
-                controls=rows, spacing=4,
+                controls=[
+                    ft.Row(
+                        controls=[
+                            ft.Icon(getattr(ft.Icons, meta["icon"],
+                                            ft.Icons.SHOW_CHART),
+                                    size=13,
+                                    color=ft.Colors.BLUE_300),
+                            ft.Text(meta["en"].upper(), size=11,
+                                    color=ft.Colors.GREY_400,
+                                    no_wrap=True),
+                        ],
+                        spacing=6,
+                        alignment=ft.MainAxisAlignment.CENTER,
+                    ),
+                    ft.Stack(
+                        controls=[
+                            ft.PieChart(
+                                sections=[fill, rest],
+                                sections_space=0,
+                                center_space_radius=38,
+                                start_degree_offset=270,
+                            ),
+                            ft.Container(
+                                content=ft.Column(
+                                    controls=[val_txt, unit_txt],
+                                    spacing=0,
+                                    tight=True,
+                                    horizontal_alignment=(
+                                        ft.CrossAxisAlignment.CENTER),
+                                ),
+                                alignment=ft.alignment.center,
+                                width=110, height=110,
+                            ),
+                        ],
+                        width=110, height=110,
+                    ),
+                ],
+                spacing=4,
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER),
             bgcolor=ft.Colors.BLUE_GREY_800,
             border_radius=12,
@@ -502,45 +567,30 @@ class RealtimeView(ft.Column):
             width=170,
         )
 
+    def _update_card(self, name: str) -> None:
+        """Actualiza en sitio valor, unidad y arco del tacómetro."""
+        refs = self._card_refs.get(name)
+        if not refs:
+            return
+        value = self._values.get(name)
+        unit = self._units.get(name, "")
+        meta = meta_for(name)
+        text = (f"{value:.1f}" if isinstance(value, (int, float))
+                else str(value))
 
-def _gauge_ring(value: float, min_: float, max_: float,
-                text: str, unit: str) -> ft.Control:
-    """Donut tipo tacómetro: arco lleno según el valor en su rango."""
-    span = max_ - min_
-    pct = min(max((value - min_) / span, 0.0), 1.0) if span else 0.0
-    pct = max(pct, 0.02)  # que el arco sea visible
-    return ft.Stack(
-        controls=[
-            ft.PieChart(
-                sections=[
-                    ft.PieChartSection(
-                        value=pct, color=ft.Colors.BLUE_400,
-                        radius=10, title=""),
-                    ft.PieChartSection(
-                        value=1 - pct,
-                        color=ft.Colors.with_opacity(
-                            0.20, ft.Colors.BLUE_GREY_400),
-                        radius=10, title=""),
-                ],
-                sections_space=0,
-                center_space_radius=38,
-                start_degree_offset=270,
-            ),
-            ft.Container(
-                content=ft.Column(
-                    controls=[
-                        ft.Text(text, size=16,
-                                weight=ft.FontWeight.BOLD, no_wrap=True),
-                        ft.Text(unit, size=9,
-                                color=ft.Colors.GREY_400, no_wrap=True),
-                    ],
-                    spacing=0,
-                    tight=True,
-                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                ),
-                alignment=ft.alignment.center,
-                width=110, height=110,
-            ),
-        ],
-        width=110, height=110,
-    )
+        # Rango del tacómetro: fijo de pid_meta, o mínimo/máximo visto.
+        if meta.get("max") is not None:
+            lo, hi = meta["min"], meta["max"]
+        else:
+            lo, hi = self._ranges.get(name, [0.0, 1.0])
+            if hi - lo < 1e-9:      # valor constante: rango de ±1
+                lo, hi = lo - 1, hi + 1
+        span = hi - lo
+        pct = (min(max((value - lo) / span, 0.0), 1.0)
+               if span and isinstance(value, (int, float)) else 0.0)
+        pct = max(pct, 0.02)  # que el arco sea visible
+
+        refs["fill"].value = pct
+        refs["rest"].value = 1 - pct
+        refs["val"].value = text
+        refs["unit"].value = meta["unit"] or unit

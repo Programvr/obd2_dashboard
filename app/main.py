@@ -136,6 +136,7 @@ def main(page: ft.Page):
         repo, settings.poll_seconds,
         local_file=settings.local_data_file,
         visible_pids=visible_pids)
+    history_view = HistoryView(repo, settings.poll_seconds)
 
     # --- Selector de PIDs (máx _MAX_PIDS) --------------------------------
     def _pid_options() -> list[str]:
@@ -244,8 +245,13 @@ def main(page: ft.Page):
                     vertical_alignment=ft.CrossAxisAlignment.CENTER))
 
     def _on_tab_change(e) -> None:
-        # Al abrir la pestaña Log se trae el final del capture.log.
-        if e.control.selected_index == 2:
+        # Cada pestaña solo sondea mientras está visible: Live e
+        # History pausan su polling cuando no las ves (ahorro real
+        # en la Raspberry Pi). Al abrir Log se trae el final del log.
+        idx = e.control.selected_index
+        realtime_view.set_active(idx == 0)
+        history_view.set_active(idx == 1)
+        if idx == 2:
             log_txt.value = controller.tail_log(200)
             page.update()
 
@@ -262,7 +268,7 @@ def main(page: ft.Page):
             ft.Tab(
                 text="History",
                 icon=ft.Icons.TIMELINE,
-                content=HistoryView(repo, settings.poll_seconds),
+                content=history_view,
             ),
             ft.Tab(
                 text="Log",

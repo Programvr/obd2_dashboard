@@ -119,8 +119,44 @@ class ReadingsRepository:
             return max(docs, key=self._sort_key) if docs else None
         return doc
 
+    def _local_tail_docs(self, limit: int) -> list[dict]:
+        """Últimos `limit` docs leyendo el archivo desde el final.
+
+        Dobla la ventana de bytes hasta reunir suficientes líneas —
+        evita escanear un JSONL grande solo para ver lo más reciente
+        (arranque y apertura de History mucho más rápidos en la Pi).
+        """
+        try:
+            size = self._local_mirror.stat().st_size
+        except OSError:
+            return []
+        if size == 0:
+            return []
+        window = 1 << 18  # 256 KB
+        while True:
+            start = max(0, size - window)
+            with self._local_mirror.open("rb") as fh:
+                fh.seek(start)
+                raw = fh.read()
+            lines = raw.split(b"\n")
+            if start > 0:
+                lines = lines[1:]  # posible línea cortada
+            lines = [l for l in lines if l.strip()]
+            if len(lines) >= limit or start == 0:
+                break
+            window *= 2
+        docs = []
+        for l in lines[-limit:]:
+            d = self._parse_line(l.decode("utf-8", "replace"))
+            if d is not None:
+                docs.append(d)
+        return docs
+
     def _local_history(self, minutes: int | None,
                        limit: int) -> list[dict]:
+        # "Últimas N lecturas" sin filtro de vehículo: cola del archivo.
+        if minutes is None and not self._vehicle_id:
+            return self._local_tail_docs(limit)
         docs = self._local_docs()
         docs.sort(key=self._sort_key)
         if minutes is not None:
