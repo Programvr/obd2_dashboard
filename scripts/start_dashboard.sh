@@ -52,7 +52,7 @@ if [ ! -x "$FLET_BIN" ]; then
     exit 1
 fi
 
-mkdir -p "$DASH_DIR/data"
+mkdir -p "$DASH_DIR/data" "$DASH_DIR/assets/exports"
 cd "$DASH_DIR"
 
 # BROWSER=true anula el auto-open de flet (usa webbrowser.open): la

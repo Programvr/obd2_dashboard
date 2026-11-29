@@ -241,8 +241,8 @@ class RealtimeView(ft.Column):
                 self._repo.get_history, None, _EXPORT_DOCS)
             path = await asyncio.to_thread(self._write_csv, docs)
             if path:
-                self._download(path)
-                msg = f"Downloading {path.name} ({len(docs)} readings)"
+                self._download(path, len(docs))
+                msg = None
             else:
                 msg = "No numeric data to export."
         except Exception as exc:
@@ -250,17 +250,40 @@ class RealtimeView(ft.Column):
             msg = f"Export error: {exc}"
         self._exporting = False
         self._export_btn.disabled = False
-        self._snack(msg)
+        if msg:
+            self._snack(msg)
 
-    def _download(self, path: Path | None) -> None:
-        """Abre el asset exportado en el navegador del cliente: el
-        archivo descarga en SU dispositivo, no en la Pi."""
+    def _download(self, path: Path | None,
+                  n_docs: int | None = None) -> None:
+        """Diálogo con link de descarga servido por el web server
+        (/assets/…). El click del usuario abre la URL → el archivo
+        descarga en SU dispositivo, no en la Pi.
+
+        launch_url automático no sirve aquí: el servidor responde
+        fuera de la ventana de activación del click original (sobre
+        todo tras el build del FMU) y el popup-blocker lo bloquea."""
         if path is None or not self.page:
             return
+        sub = (f"{n_docs} readings — click to download to this device"
+               if n_docs else "Click to download to this device")
         try:
-            self.page.launch_url(f"/assets/exports/{path.name}")
+            dlg = ft.AlertDialog(
+                modal=True,
+                title=ft.Text("Download ready"),
+                content=ft.ListTile(
+                    leading=ft.Icon(ft.Icons.DOWNLOAD),
+                    title=ft.Text(path.name, size=12),
+                    subtitle=ft.Text(sub),
+                    url=f"/assets/exports/{path.name}",
+                    url_target="_blank"),
+                actions=[ft.TextButton(
+                    "Close",
+                    on_click=lambda ev: self.page.close(dlg))],
+            )
+            self.page.open(dlg)
         except Exception as exc:
-            logger.warning("No se pudo lanzar la descarga: %s", exc)
+            logger.warning("Download dialog failed: %s", exc)
+            self._snack(f"Saved on Pi: assets/exports/{path.name}")
 
     def _snack(self, msg: str):
         """SnackBar con fallback para APIs antiguas de Flet."""
@@ -294,8 +317,10 @@ class RealtimeView(ft.Column):
         msg, dest = await asyncio.to_thread(self._run_fmu_build)
         self._building_fmu = False
         self._fmu_btn.disabled = False
-        self._download(dest)
-        self._snack(msg)
+        if dest is not None:
+            self._download(dest)
+        else:
+            self._snack(msg)
 
     def _run_fmu_build(self) -> tuple[str, Path | None]:
         """Devuelve (mensaje, fmu generado o None)."""
