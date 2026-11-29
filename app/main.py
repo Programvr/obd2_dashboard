@@ -10,7 +10,10 @@ POLL_SECONDS. Reads the JSONL written by captura_datos_mazda_bt50
 
 import asyncio
 import logging
+import os
+import socket
 import sys
+import time
 from pathlib import Path
 
 import flet as ft
@@ -35,6 +38,25 @@ _DEFAULT_PIDS = [
     "maf", "rpm",
 ]
 _MAX_PIDS = 8
+
+# Segundos que se espera la primera lectura de un PID seleccionado
+# con la captura corriendo; si no llega dato (sensor no presente en
+# este motor / ELM327 sin respuesta) se quita de la selección solo.
+_NO_DATA_GRACE = 60.0
+
+_DASH_PORT = int(os.environ.get("DASH_PORT", "8550"))
+
+
+def _lan_ip() -> str:
+    """IP de la LAN de la Pi (la que los clientes usan para entrar)."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except OSError:
+        return "127.0.0.1"
 
 
 def main(page: ft.Page):
@@ -89,6 +111,14 @@ def main(page: ft.Page):
     )
     status_txt = ft.Text("Capture stopped",
                          color=ft.Colors.GREY_400, size=12)
+    ip_txt = ft.Text("", color=ft.Colors.GREY_500, size=11)
+
+    def _notify(msg: str) -> None:
+        """SnackBar corto (p.ej. PID sin dato auto-removido)."""
+        try:
+            page.open(ft.SnackBar(ft.Text(msg)))
+        except Exception:
+            pass
     log_txt = ft.Text("", size=10,
                       color=ft.Colors.GREY_500,
                       font_family="Consolas",
@@ -247,7 +277,8 @@ def main(page: ft.Page):
     # el proceso compartido (para pararlo: botón Detener o el ícono
     # de escritorio "OBD2 Detener todo" / stop_all.sh).
     page.add(ft.Row([capture_btn, device_dd, refresh_btn, pids_btn,
-                     clear_btn, status_txt],
+                     clear_btn, status_txt,
+                     ft.Container(expand=True), ip_txt],
                     alignment=ft.MainAxisAlignment.START,
                     vertical_alignment=ft.CrossAxisAlignment.CENTER))
 
@@ -281,6 +312,9 @@ def main(page: ft.Page):
         # la vista por una limpieza hecha antes de abrir esta sesión.
         last_cleared = controller.cleared_at()
         logger.info("sync loop listo (cleared_at=%s)", last_cleared)
+        last_ip = object()
+        # PID → deadline: seleccionado pero sin ninguna lectura aún.
+        no_data_deadline: dict[str, float] = {}
         while True:
             try:
                 # Consultas baratas (pgrep + JSONs pequeños): directas.
@@ -293,8 +327,17 @@ def main(page: ft.Page):
                 sel = controller.wanted_pids()
                 sig = sorted(sel) if sel else []
                 if sig != last_sel_sig:
+                    dropped = ([p for p in last_sel_sig if p not in sig]
+                               if isinstance(last_sel_sig, list) else [])
                     last_sel_sig = sig
                     selected_pids[:] = sig
+                    # Quitados en OTRA sesión por falta de dato: si
+                    # este cliente también los tenía fichados, avisa.
+                    for p in dropped:
+                        if p in no_data_deadline:
+                            del no_data_deadline[p]
+                            _notify(f"No data from {p} — removed "
+                                    f"from selection")
                 dev = controller.device()
                 if dev is not None and dev != last_device:
                     last_device = dev
@@ -320,6 +363,51 @@ def main(page: ft.Page):
                     if page:
                         page.update()
                 last_size = size
+
+                # IP de la Pi arriba a la derecha (cambia si la WiFi
+                # le asigna otra o si se queda sin LAN).
+                ip = _lan_ip()
+                if ip != last_ip:
+                    last_ip = ip
+                    ip_txt.value = ("No LAN" if ip == "127.0.0.1"
+                                    else f"LAN  {ip}:{_DASH_PORT}")
+                    if page:
+                        page.update()
+
+                # Watchdog: PID seleccionado que nunca da lectura
+                # (sensor no presente en este motor / ELM327 no
+                # responde) → tras _NO_DATA_GRACE se quita solo de la
+                # selección y se avisa. Solo corre con la captura
+                # viva y la pestaña Live visible (_values se
+                # actualiza solo cuando el Live está activo).
+                for p in list(no_data_deadline):
+                    if p not in selected_pids:
+                        del no_data_deadline[p]
+                if running and realtime_view._active and selected_pids:
+                    now = time.time()
+                    for p in selected_pids:
+                        if p in realtime_view._values:
+                            no_data_deadline.pop(p, None)
+                        else:
+                            no_data_deadline.setdefault(
+                                p, now + _NO_DATA_GRACE)
+                    expired = [p for p, dl in no_data_deadline.items()
+                               if p in selected_pids and now >= dl]
+                    if expired:
+                        for p in expired:
+                            no_data_deadline.pop(p, None)
+                        selected_pids[:] = [
+                            p for p in selected_pids if p not in expired]
+                        controller.set_wanted_pids(selected_pids)
+                        last_sel_sig = sorted(selected_pids)
+                        logger.info("PIDs sin dato, des-seleccionados: "
+                                    "%s", expired)
+                        _notify("No data from " + ", ".join(expired)
+                                + " — removed from selection")
+                        if page:
+                            page.update()
+                elif not running:
+                    no_data_deadline.clear()
             except Exception:
                 pass
             await asyncio.sleep(2)
