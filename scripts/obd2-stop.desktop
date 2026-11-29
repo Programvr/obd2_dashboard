@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OBD2 Detener todo
+Comment=Detiene dashboard web y captura OBD-II
+Exec=/home/mazda/mazdabt50/obd2_dashboard/scripts/stop_all.sh
+Icon=process-stop
+Terminal=false
+Categories=Utility;
+StartupNotify=true
