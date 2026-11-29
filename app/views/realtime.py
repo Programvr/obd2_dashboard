@@ -7,13 +7,18 @@ from the repository. While the capture runs, values update on their own.
 
 import asyncio
 import csv
+import functools
 import logging
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import quote
 
 import flet as ft
 
@@ -56,6 +61,56 @@ _DIP_FRACTION = 0.4
 # pidió, no en el ~/Downloads de la Pi.
 _EXPORTS_DIR = Path(__file__).resolve().parents[2] / "assets" \
     / "exports"
+
+# Servidor HTTP propio para las descargas (puerto fijo): responde
+# con Content-Disposition: attachment → el navegador guarda el
+# archivo en Descargas del cliente en CUALQUIER SO, sin depender
+# del mount /assets de Flet ni del MIME del archivo.
+_DOWNLOAD_PORT = 8551
+_dl_server_started = False
+
+
+class _DownloadHandler(SimpleHTTPRequestHandler):
+    """Sirve _EXPORTS_DIR forzando 'attachment' en cada respuesta."""
+
+    def end_headers(self):
+        self.send_header("Content-Disposition",
+                         f'attachment; filename="'
+                         f'{Path(self.path).name}"')
+        super().end_headers()
+
+    def log_message(self, *args):  # sin spam por request
+        pass
+
+
+def _lan_ip() -> str:
+    """IP de la LAN de la Pi para construir la URL de descarga."""
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+        return ip
+    except OSError:
+        return "127.0.0.1"
+
+
+def _ensure_download_server() -> None:
+    """Levanta el servidor de descargas una sola vez por proceso."""
+    global _dl_server_started
+    if _dl_server_started:
+        return
+    _dl_server_started = True
+    try:
+        srv = ThreadingHTTPServer(
+            ("0.0.0.0", _DOWNLOAD_PORT),
+            functools.partial(_DownloadHandler,
+                              directory=str(_EXPORTS_DIR)))
+    except OSError as exc:
+        logger.warning("Download server no pudo iniciar: %s", exc)
+        return
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    logger.info("Download server en http://0.0.0.0:%d", _DOWNLOAD_PORT)
 
 # Build del FMU: vive en el repo hermano obd2_simulacion (resuelve
 # igual en PC y en la Raspberry Pi). El ejecutable preferido es un
@@ -264,6 +319,9 @@ class RealtimeView(ft.Column):
         todo tras el build del FMU) y el popup-blocker lo bloquea."""
         if path is None or not self.page:
             return
+        _ensure_download_server()
+        url = (f"http://{_lan_ip()}:{_DOWNLOAD_PORT}/"
+               f"{quote(path.name)}")
         sub = (f"{n_docs} readings — click to download to this device"
                if n_docs else "Click to download to this device")
         try:
@@ -274,7 +332,7 @@ class RealtimeView(ft.Column):
                     leading=ft.Icon(ft.Icons.DOWNLOAD),
                     title=ft.Text(path.name, size=12),
                     subtitle=ft.Text(sub),
-                    url=f"/assets/exports/{path.name}",
+                    url=url,
                     url_target="_blank"),
                 actions=[ft.TextButton(
                     "Close",
@@ -283,7 +341,7 @@ class RealtimeView(ft.Column):
             self.page.open(dlg)
         except Exception as exc:
             logger.warning("Download dialog failed: %s", exc)
-            self._snack(f"Saved on Pi: assets/exports/{path.name}")
+            self._snack(f"Saved on Pi: {path}")
 
     def _snack(self, msg: str):
         """SnackBar con fallback para APIs antiguas de Flet."""
