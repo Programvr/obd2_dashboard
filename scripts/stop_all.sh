@@ -27,6 +27,14 @@ pkill -9 -f ":$PORT" 2>/dev/null || true
 # Libera /dev/rfcomm0 (sudoers ya permite rfcomm sin clave).
 sudo -n rfcomm release all 2>/dev/null || true
 
+# Logs limpios para el próximo arranque: capture.log es el que muestra
+# la pestaña Log del dashboard; dashboard.log crece sin límite y cada
+# sesión nueva arranca vacía. ": >" trunca aunque algún proceso aún lo
+# tenga abierto en modo append — sin corromper el escritor.
+DASH_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+: > "$DASH_DIR/data/capture.log" 2>/dev/null || true
+: > "$DASH_DIR/data/dashboard.log" 2>/dev/null || true
+
 if command -v notify-send >/dev/null 2>&1; then
     notify-send "OBD2 Dashboard" "Dashboard and capture stopped." \
         2>/dev/null || true
