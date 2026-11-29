@@ -277,6 +277,9 @@ def main(page: ft.Page):
         last_sel_sig = object()
         last_device = object()
         last_size: int | None = None
+        # Marca de limpieza actual: se toma como base para no vaciar
+        # la vista por una limpieza hecha antes de abrir esta sesión.
+        last_cleared = controller.cleared_at()
         while True:
             try:
                 # Consultas baratas (pgrep + JSONs pequeños): directas.
@@ -299,10 +302,17 @@ def main(page: ft.Page):
                         device_dd.value = dev
                         if page:
                             page.update()
-                # Limpieza hecha por otro cliente: el JSONL se encoge.
+                # Limpieza hecha por otro cliente: la marca cleared_at
+                # cambia (determinista) o el JSONL se encoge (respaldo
+                # para limpiezas externas sin pasar por el dashboard).
+                ts = controller.cleared_at()
                 size = _jsonl_size()
-                if last_size is not None and 0 <= size < last_size:
+                if (ts is not None and ts != last_cleared) or \
+                        (last_size is not None and 0 <= size < last_size):
+                    last_cleared = ts
                     realtime_view.clear()
+                    status_txt.value = "Datos borrados"
+                    status_txt.color = ft.Colors.GREY_400
                     if page:
                         page.update()
                 last_size = size

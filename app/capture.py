@@ -13,6 +13,7 @@ import os
 import shutil
 import signal
 import subprocess
+import time
 from pathlib import Path
 
 from app.repository import DEFAULT_LOCAL_MIRROR
@@ -181,6 +182,13 @@ class CaptureController:
             logger.error("No se pudo limpiar %s: %s", self._data_file, exc)
             return 0
         logger.info("JSONL limpiado: %s (%d bytes)", self._data_file, size)
+        # Marca de limpieza para que TODAS las sesiones web vacíen su
+        # vista — más fiable que vigilar el tamaño del archivo (con la
+        # captura corriendo el buffer puede rellenarlo antes del tick
+        # de sincronía y el "encogimiento" nunca se detecta).
+        cfg = self._read_cfg()
+        cfg["cleared_at"] = time.time()
+        self._write_cfg(cfg)
         return size
 
     def set_wanted_pids(self, pids: list[str] | None) -> None:
@@ -213,33 +221,37 @@ class CaptureController:
     # ------------------------------------------------------------------
     # Config compartida entre clientes web
     # ------------------------------------------------------------------
-    def set_device(self, device: str) -> None:
-        """Dispositivo elegido ('elm'/'emulator'): se guarda en
-        capture_cfg.json para que el dropdown se vea igual en todas
-        las sesiones."""
+    def _read_cfg(self) -> dict:
         try:
-            cfg = {}
-            try:
-                raw = json.loads(self._cfg_file.read_text(
-                    encoding="utf-8"))
-                if isinstance(raw, dict):
-                    cfg = raw
-            except (OSError, ValueError):
-                pass
-            cfg["device"] = device
+            raw = json.loads(self._cfg_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return raw if isinstance(raw, dict) else {}
+
+    def _write_cfg(self, cfg: dict) -> None:
+        try:
             self._cfg_file.write_text(json.dumps(cfg), encoding="utf-8")
         except OSError as exc:
             logger.error("No se pudo escribir %s: %s",
                          self._cfg_file, exc)
 
+    def set_device(self, device: str) -> None:
+        """Dispositivo elegido ('elm'/'emulator'): se guarda en
+        capture_cfg.json para que el dropdown se vea igual en todas
+        las sesiones."""
+        cfg = self._read_cfg()
+        cfg["device"] = device
+        self._write_cfg(cfg)
+
     def device(self) -> str | None:
         """Dispositivo compartido leído del cfg (None si no hay)."""
-        try:
-            raw = json.loads(self._cfg_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
-        dev = raw.get("device") if isinstance(raw, dict) else None
+        dev = self._read_cfg().get("device")
         return dev if isinstance(dev, str) and dev else None
+
+    def cleared_at(self) -> float | None:
+        """Timestamp de la última limpieza del JSONL (None si nunca)."""
+        ts = self._read_cfg().get("cleared_at")
+        return ts if isinstance(ts, (int, float)) else None
 
     # ------------------------------------------------------------------
     # Log
