@@ -11,6 +11,7 @@ import logging
 import shutil
 import subprocess
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -49,8 +50,12 @@ _STALE_SECONDS = 120.0
 # ciclo de retraso); si rebota era glitch y nunca se mostró.
 _DIP_FRACTION = 0.4
 
-# Carpeta de salida del CSV exportado y del FMU generado.
-_DOWNLOADS = Path.home() / "Downloads"
+# Carpeta de salida del CSV exportado y del FMU generado: vive bajo
+# assets/ para que el web server la sirva como /assets/exports/… y el
+# archivo descargue EN EL DISPOSITIVO del cliente (PC/tablet) que lo
+# pidió, no en el ~/Downloads de la Pi.
+_EXPORTS_DIR = Path(__file__).resolve().parents[2] / "assets" \
+    / "exports"
 
 # Build del FMU: vive en el repo hermano obd2_simulacion (resuelve
 # igual en PC y en la Raspberry Pi). El ejecutable preferido es un
@@ -236,8 +241,8 @@ class RealtimeView(ft.Column):
                 self._repo.get_history, None, _EXPORT_DOCS)
             path = await asyncio.to_thread(self._write_csv, docs)
             if path:
-                msg = (f"Exported: Downloads/{path.name} "
-                       f"({len(docs)} readings)")
+                self._download(path)
+                msg = f"Downloading {path.name} ({len(docs)} readings)"
             else:
                 msg = "No numeric data to export."
         except Exception as exc:
@@ -246,6 +251,16 @@ class RealtimeView(ft.Column):
         self._exporting = False
         self._export_btn.disabled = False
         self._snack(msg)
+
+    def _download(self, path: Path | None) -> None:
+        """Abre el asset exportado en el navegador del cliente: el
+        archivo descarga en SU dispositivo, no en la Pi."""
+        if path is None or not self.page:
+            return
+        try:
+            self.page.launch_url(f"/assets/exports/{path.name}")
+        except Exception as exc:
+            logger.warning("No se pudo lanzar la descarga: %s", exc)
 
     def _snack(self, msg: str):
         """SnackBar con fallback para APIs antiguas de Flet."""
@@ -276,14 +291,16 @@ class RealtimeView(ft.Column):
         self._building_fmu = True
         self._fmu_btn.disabled = True
         self.update()
-        msg = await asyncio.to_thread(self._run_fmu_build)
+        msg, dest = await asyncio.to_thread(self._run_fmu_build)
         self._building_fmu = False
         self._fmu_btn.disabled = False
+        self._download(dest)
         self._snack(msg)
 
-    def _run_fmu_build(self) -> str:
+    def _run_fmu_build(self) -> tuple[str, Path | None]:
+        """Devuelve (mensaje, fmu generado o None)."""
         if not _FMU_BUILD.is_file():
-            return f"Not found: {_FMU_BUILD}"
+            return f"Not found: {_FMU_BUILD}", None
         py = _FMU_PYTHON if _FMU_PYTHON.is_file() else Path(sys.executable)
         # Siempre se pasa --local: el default de build_fmu.py y un
         # LOCAL_DATA_FILE vacío podrían apuntar al proyecto equivocado.
@@ -295,17 +312,32 @@ class RealtimeView(ft.Column):
                 cmd, cwd=str(_FMU_BUILD.parent), capture_output=True,
                 text=True, timeout=_FMU_TIMEOUT_S)
         except subprocess.TimeoutExpired:
-            return f"FMU build timed out ({_FMU_TIMEOUT_S}s)."
+            return f"FMU build timed out ({_FMU_TIMEOUT_S}s).", None
         if r.returncode != 0:
             tail = (r.stderr or r.stdout or "").strip().splitlines()
             return ("FMU build failed: "
-                    + (tail[-1] if tail else f"exit {r.returncode}"))
+                    + (tail[-1] if tail else f"exit {r.returncode}"),
+                    None)
         if not _FMU_OUT.is_file():
-            return "Build finished but OBDReplay.fmu was not produced."
-        _DOWNLOADS.mkdir(exist_ok=True)
-        dest = _DOWNLOADS / "OBDReplay.fmu"
+            return ("Build finished but OBDReplay.fmu was not produced.",
+                    None)
+        self._prune_exports()
+        _EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
+        dest = _EXPORTS_DIR / "OBDReplay.fmu"
         shutil.copy(_FMU_OUT, dest)
-        return f"FMU generated: Downloads/{dest.name}"
+        return "FMU generated — downloading OBDReplay.fmu", dest
+
+    @staticmethod
+    def _prune_exports() -> None:
+        """Borra exports de más de 1 día (la carpeta es pública vía
+        /assets y no debe crecer sin límite)."""
+        try:
+            cutoff = time.time() - 86400
+            for f in _EXPORTS_DIR.glob("*"):
+                if f.is_file() and f.stat().st_mtime < cutoff:
+                    f.unlink(missing_ok=True)
+        except OSError:
+            pass
 
     def _write_csv(self, docs: list[dict]) -> Path | None:
         """Escribe el CSV (timestamp + una columna por PID numérico)."""
@@ -314,8 +346,9 @@ class RealtimeView(ft.Column):
             return None
         cols = ([k for k in _PID_PRIORITY if k in keys]
                 + [k for k in keys if k not in _PID_PRIORITY])
-        out_dir = _DOWNLOADS
-        out_dir.mkdir(exist_ok=True)
+        self._prune_exports()
+        out_dir = _EXPORTS_DIR
+        out_dir.mkdir(parents=True, exist_ok=True)
         path = out_dir / f"obd_{datetime.now():%Y%m%d_%H%M%S}.csv"
         with path.open("w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
