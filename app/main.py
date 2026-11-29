@@ -318,7 +318,8 @@ def main(page: ft.Page):
         # Marca de limpieza actual: se toma como base para no vaciar
         # la vista por una limpieza hecha antes de abrir esta sesión.
         last_cleared = controller.cleared_at()
-        logger.info("sync loop listo (cleared_at=%s)", last_cleared)
+        logger.info("sync loop listo [build f8b1a82+] "
+                    "(cleared_at=%s)", last_cleared)
         last_ip = object()
         # PID → deadline: seleccionado pero sin ninguna lectura aún.
         no_data_deadline: dict[str, float] = {}
@@ -419,7 +420,10 @@ def main(page: ft.Page):
                 elif not running:
                     no_data_deadline.clear()
             except Exception:
-                pass
+                # Antes era pass: un error en cualquier check
+                # mataba el resto del tick (IP, watchdog…) sin
+                # dejar rastro — se loguea para diagnosticar.
+                logger.exception("sync loop tick falló")
             await asyncio.sleep(2)
 
     page.add(ft.Tabs(
