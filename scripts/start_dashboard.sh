@@ -29,7 +29,10 @@ open_window() {
         if command -v "$b" >/dev/null 2>&1; then
             case "$b" in
                 *chrom*)
-                    "$b" --app="$URL" >/dev/null 2>&1 & ;;
+                    # --password-store=basic: evita el diálogo "Choose
+                    # password for new keyring" del llavero GNOME.
+                    "$b" --app="$URL" --password-store=basic \
+                        >/dev/null 2>&1 & ;;
                 *)
                     "$b" "$URL" >/dev/null 2>&1 & ;;
             esac
